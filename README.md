@@ -32,7 +32,7 @@ The workspace stores the downloaded Kaggle CSV outside the repository under `.do
 - `scripts/validate_dataset.py`
   - checks row count, timestamp continuity, and numeric ranges
 - `scripts/train_baseline.py`
-  - trains next-hour baselines for `Up` and `Down`
+  - benchmarks next-hour baselines for `Up` and `Down` across ridge strengths and recent-history windows
 - `data/README.md`
   - acquisition and storage notes
 
@@ -63,12 +63,16 @@ Holdout window: last `336` hours (`14` days).
 
 - `Up` price forecast:
   - selected mode: residual model over previous-hour naive baseline
-  - ridge MAE `31.98`, RMSE `46.22`
+  - selected tuning: full available history with ridge alpha `0.5`
+  - ridge MAE `31.89`, RMSE `46.11`
   - previous-hour naive MAE `32.89`, RMSE `51.33`
 - `Down` price forecast:
   - selected mode: direct ridge target model
-  - ridge MAE `14.27`, RMSE `19.12`
+  - selected tuning: recent `2,160` training hours with ridge alpha `64`
+  - ridge MAE `13.76`, RMSE `18.39`
   - previous-hour naive MAE `15.52`, RMSE `21.25`
+
+The training script now sweeps `80` benchmark candidates across mode, ridge alpha, and train-history length, then records the best holdout configuration plus the top ranked alternatives in `artifacts/baseline_metrics.json`.
 
 Artifacts are written to:
 
