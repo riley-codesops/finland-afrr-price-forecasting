@@ -33,6 +33,10 @@ The workspace stores the downloaded Kaggle CSV outside the repository under `.do
   - checks row count, timestamp continuity, and numeric ranges
 - `scripts/train_baseline.py`
   - benchmarks next-hour baselines for `Up` and `Down` across ridge strengths and recent-history windows
+- `scripts/build_app_snapshot.py`
+  - packages recent scenario rows into a deployment-safe artifact for the app
+- `app.py`
+  - Streamlit reserve-price scenario app using the trained models and snapshot data
 - `data/README.md`
   - acquisition and storage notes
 
@@ -78,12 +82,24 @@ Artifacts are written to:
 
 - `artifacts/validation_summary.json`
 - `artifacts/baseline_metrics.json`
+- `artifacts/app_snapshot.json`
+
+## App layer
+
+The project now includes a deployment-safe Streamlit app for next-hour reserve-price scenario analysis:
+
+- choose a recent reference hour for either `Up` or `Down`
+- edit current market, load, weather, and lagged-price inputs
+- compare the predicted next-hour price against the actual realized value and naive previous-hour baseline
+- review the tuned holdout metrics and top benchmark candidates
 
 ## How to run
 
 ```bash
 python scripts/validate_dataset.py
 python scripts/train_baseline.py
+python scripts/build_app_snapshot.py
+streamlit run app.py
 ```
 
 Both scripts default to the workspace download path:
@@ -96,4 +112,5 @@ You can also pass a custom CSV path as the first argument.
 
 - compare the pure-Python ridge baseline against tree-based models once a scientific Python stack is added
 - investigate the October 2024 timestamp discontinuity before any walk-forward backtest expansion
-- add a small Streamlit app for reserve-price scenario analysis if the baseline remains useful
+- retry GitHub push for the local commits when outbound GitHub access allows it
+- consider extending the app with walk-forward error slices by hour-of-day or holiday regime

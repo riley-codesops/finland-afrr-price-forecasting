@@ -8,7 +8,10 @@
 - Project artifacts generated from the raw CSV:
   - `artifacts/validation_summary.json`
   - `artifacts/baseline_metrics.json`
+  - `artifacts/app_snapshot.json`
 
 The raw Kaggle CSV is kept in `.downloads` so the git project can stay small. Re-run the scripts after refreshing the downloaded file.
+
+`artifacts/app_snapshot.json` is the deployment-safe subset used by the Streamlit app, so hosted environments do not need Kaggle credentials or the raw CSV at runtime.
 
 The project also stores the Kaggle metadata JSON in this folder so the dataset description and license travel with the repository.

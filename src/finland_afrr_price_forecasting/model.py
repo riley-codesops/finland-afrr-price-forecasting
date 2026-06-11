@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 
@@ -48,6 +49,16 @@ class RidgeModel:
     weights: list[float]
     intercept: float
 
+    @classmethod
+    def from_dict(cls, payload: dict[str, object]) -> "RidgeModel":
+        return cls(
+            feature_names=[str(item) for item in payload["feature_names"]],
+            means=[float(item) for item in payload["means"]],
+            scales=[float(item) for item in payload["scales"]],
+            weights=[float(item) for item in payload["weights"]],
+            intercept=float(payload["intercept"]),
+        )
+
     def predict_one(self, feature_row: list[float]) -> float:
         total = self.intercept
         for value, mean, scale, weight in zip(feature_row, self.means, self.scales, self.weights):
@@ -62,6 +73,63 @@ class RidgeModel:
             "weights": self.weights,
             "intercept": self.intercept,
         }
+
+
+@dataclass(slots=True)
+class ForecastScenario:
+    timestamp: str
+    target_field: str
+    current_up_price: float
+    current_down_price: float
+    sp: float
+    cloud_amount: float
+    wind_speed: float
+    precipitation_amount: float
+    pressure: float
+    air_temperature: float
+    relative_humidity: float
+    wind_direction: float
+    down_cap: float
+    up_cap: float
+    is_public_holiday: float
+    electricity_consumption: float
+    electricity_consumption_finnish_networks: float
+    electricity_consumption_forecast: float
+    target_lag_1h: float
+    target_lag_2h: float
+    target_lag_24h: float
+    target_lag_168h: float
+
+
+def scenario_to_dict(scenario: ForecastScenario) -> dict[str, object]:
+    return asdict(scenario)
+
+
+def scenario_from_dict(payload: dict[str, object]) -> ForecastScenario:
+    return ForecastScenario(
+        timestamp=str(payload["timestamp"]),
+        target_field=str(payload["target_field"]),
+        current_up_price=float(payload["current_up_price"]),
+        current_down_price=float(payload["current_down_price"]),
+        sp=float(payload["sp"]),
+        cloud_amount=float(payload["cloud_amount"]),
+        wind_speed=float(payload["wind_speed"]),
+        precipitation_amount=float(payload["precipitation_amount"]),
+        pressure=float(payload["pressure"]),
+        air_temperature=float(payload["air_temperature"]),
+        relative_humidity=float(payload["relative_humidity"]),
+        wind_direction=float(payload["wind_direction"]),
+        down_cap=float(payload["down_cap"]),
+        up_cap=float(payload["up_cap"]),
+        is_public_holiday=float(payload["is_public_holiday"]),
+        electricity_consumption=float(payload["electricity_consumption"]),
+        electricity_consumption_finnish_networks=float(payload["electricity_consumption_finnish_networks"]),
+        electricity_consumption_forecast=float(payload["electricity_consumption_forecast"]),
+        target_lag_1h=float(payload["target_lag_1h"]),
+        target_lag_2h=float(payload["target_lag_2h"]),
+        target_lag_24h=float(payload["target_lag_24h"]),
+        target_lag_168h=float(payload["target_lag_168h"]),
+    )
 
 
 def build_supervised_dataset(
@@ -177,6 +245,38 @@ def save_json(path: Path, payload: dict[str, object]) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def build_feature_vector_from_scenario(scenario: ForecastScenario) -> list[float]:
+    timestamp = _parse_timestamp(scenario.timestamp)
+    return _build_feature_vector_from_values(
+        timestamp=timestamp,
+        values={
+            "sp": scenario.sp,
+            "Up": scenario.current_up_price,
+            "Down": scenario.current_down_price,
+            "cloud_amount": scenario.cloud_amount,
+            "wind_speed": scenario.wind_speed,
+            "precipitation_amount": scenario.precipitation_amount,
+            "pressure": scenario.pressure,
+            "air_temperature": scenario.air_temperature,
+            "relative_humidity": scenario.relative_humidity,
+            "wind_direction": scenario.wind_direction,
+            "Down_Cap": scenario.down_cap,
+            "Up_Cap": scenario.up_cap,
+            "is_public_holiday": scenario.is_public_holiday,
+            "electricity_consumption": scenario.electricity_consumption,
+            "electricity_consumption_Finnish_networks": scenario.electricity_consumption_finnish_networks,
+            "electricity_consumption_forecast": scenario.electricity_consumption_forecast,
+        },
+        target_field=scenario.target_field,
+        lag_values={
+            1: scenario.target_lag_1h,
+            2: scenario.target_lag_2h,
+            24: scenario.target_lag_24h,
+            168: scenario.target_lag_168h,
+        },
+    )
+
+
 def _feature_names(target_field: str) -> list[str]:
     names = [
         "hour_sin",
@@ -207,10 +307,25 @@ def _build_feature_row(
     prior_rows: dict[int, MarketRow],
     target_field: str,
 ) -> list[float]:
-    hour_angle = 2.0 * math.pi * (row.timestamp.hour / 24.0)
-    weekday_angle = 2.0 * math.pi * (row.timestamp.weekday() / 7.0)
-    month_angle = 2.0 * math.pi * ((row.timestamp.month - 1) / 12.0)
-    wind_direction_angle = math.radians(row.values["wind_direction"])
+    lag_values = {lookback: prior_rows[lookback].values[target_field] for lookback in LOOKBACK_HOURS}
+    return _build_feature_vector_from_values(
+        timestamp=row.timestamp,
+        values=row.values,
+        target_field=target_field,
+        lag_values=lag_values,
+    )
+
+
+def _build_feature_vector_from_values(
+    timestamp,
+    values: dict[str, float],
+    target_field: str,
+    lag_values: dict[int, float],
+) -> list[float]:
+    hour_angle = 2.0 * math.pi * (timestamp.hour / 24.0)
+    weekday_angle = 2.0 * math.pi * (timestamp.weekday() / 7.0)
+    month_angle = 2.0 * math.pi * ((timestamp.month - 1) / 12.0)
+    wind_direction_angle = math.radians(values["wind_direction"])
 
     features = [
         math.sin(hour_angle),
@@ -222,24 +337,28 @@ def _build_feature_row(
         math.sin(wind_direction_angle),
         math.cos(wind_direction_angle),
     ]
-    features.extend(row.values[name] for name in BASE_FEATURES)
+    features.extend(values[name] for name in BASE_FEATURES)
     for lookback in LOOKBACK_HOURS:
-        features.append(prior_rows[lookback].values[target_field])
+        features.append(lag_values[lookback])
 
-    actual_load = row.values["electricity_consumption"]
-    forecast_load = row.values["electricity_consumption_forecast"]
-    finnish_networks = row.values["electricity_consumption_Finnish_networks"]
-    down_price = row.values["Down"]
-    up_price = row.values["Up"]
+    actual_load = values["electricity_consumption"]
+    forecast_load = values["electricity_consumption_forecast"]
+    finnish_networks = values["electricity_consumption_Finnish_networks"]
+    down_price = values["Down"]
+    up_price = values["Up"]
     features.extend(
         [
             forecast_load - actual_load,
             finnish_networks / max(actual_load, 1.0),
             abs(up_price - down_price),
-            row.values["Up_Cap"] - row.values["Down_Cap"],
+            values["Up_Cap"] - values["Down_Cap"],
         ]
     )
     return features
+
+
+def _parse_timestamp(value: str):
+    return datetime.fromisoformat(value)
 
 
 def _solve_linear_system(matrix: list[list[float]], vector: list[float]) -> list[float]:
